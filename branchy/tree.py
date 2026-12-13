@@ -17,6 +17,7 @@ class TreeNode:
     show_elapsed: bool = False
     started: float | None = None
     duration: float | None = None
+    log_lines: int = 6  # <= 0 shows no log lines
 
     def __post_init__(self):
         self.depth = (self.parent.depth if self.parent else -1) + 1

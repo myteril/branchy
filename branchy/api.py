@@ -110,11 +110,13 @@ def _get_renderer():
 
 
 class Process:
-    def __init__(self, label, parent=None, renderer=None, show_elapsed=False):
+    def __init__(self, label, parent=None, renderer=None, show_elapsed=False,
+                 log_lines=6):
         from .tree import TreeNode
 
         self.renderer = renderer or _get_renderer()
-        self._node = TreeNode(label, parent, self.renderer, show_elapsed=show_elapsed)
+        self._node = TreeNode(label, parent, self.renderer, show_elapsed=show_elapsed,
+                              log_lines=log_lines)
         self._capture_buffer = ""
 
     def __enter__(self):
@@ -161,6 +163,6 @@ class Process:
                 stream.write("\n")
                 stream.flush()
 
-    def child(self, label, show_elapsed=False):
+    def child(self, label, show_elapsed=False, log_lines=6):
         return Process(label, parent=self._node, renderer=self.renderer,
-                       show_elapsed=show_elapsed)
+                       show_elapsed=show_elapsed, log_lines=log_lines)

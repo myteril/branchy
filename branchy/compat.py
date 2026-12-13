@@ -14,6 +14,15 @@ def get_terminal_width(stream, default: int = 80) -> int:
     except Exception:
         return default
 
+def get_terminal_height(stream, default: int = 24) -> int:
+    try:
+        return os.get_terminal_size(stream.fileno()).lines
+    except Exception:
+        pass
+    try:
+        return int(os.environ.get("LINES", default))
+    except Exception:
+        return default
 
 def char_width(ch: str) -> int:
     if unicodedata.category(ch).startswith("M"):

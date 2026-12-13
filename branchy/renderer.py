@@ -47,7 +47,10 @@ class Renderer:
             if not self._paused:
                 return
             self._paused = False
-            # one full redraw wipes the prompt and the echoed answer
+            # in-place redraw: the prompt and the echoed answer sit on the
+            # frame's first free row, so erase from there down before drawing
+            self.stream.write(f"\033[{self.prev_rows + 1};1H\033[J")
+            self.stream.flush()
             self._draw_live()
 
     def register(self, node):
@@ -152,8 +155,9 @@ class Renderer:
         if rows:
             self.stream.write("\n".join(rows) + "\n")
             self.stream.flush()
-    def _build_rows(self):
+    def _build_rows(self, max_rows: int | None = None):
         rows = []
+        log_rows = []
         for i, root in enumerate(self.roots):
             if id(root) in self._finalized:
                 continue
@@ -162,10 +166,18 @@ class Renderer:
                     root.state in ("done", "failed")
                     and self._has_active_sibling_after(self.roots, i)
                 )
-                self._append_node(rows, root, omit_logs=omit_logs)
+                self._append_node(rows, root, log_rows, omit_logs=omit_logs)
+        if max_rows is not None and len(rows) > max_rows:
+            # oldest log rows go first; labels survive as long as they fit
+            drop = set(log_rows[: len(rows) - max_rows])
+            rows = [row for i, row in enumerate(rows) if i not in drop]
+            if len(rows) > max_rows:
+                # otag: a tree taller than the frame keeps its last rows.
+                # Upgrade: fold finished subtrees into one collapsed row.
+                rows = rows[-max_rows:]
         return rows
 
-    def _append_node(self, rows, node, omit_logs: bool = False):
+    def _append_node(self, rows, node, log_rows, omit_logs: bool = False):
         width = compat.get_terminal_width(self.stream, 80)
         indent = "  " * node.depth
         prefix_len = node.depth * 2 + 2
@@ -203,8 +215,9 @@ class Renderer:
             desc_col = (node.depth + 1) * 2
             log_width = max(1, width - desc_col)
             prefix = " " * desc_col
-            for msg in node.logs:
+            for msg in node.logs[max(0, len(node.logs) - node.log_lines):]:
                 for part in compat.wrap_text(msg, log_width):
+                    log_rows.append(len(rows))
                     rows.append(self.style.log(f"{prefix}{part}", node.depth))
 
         if node.state != "pending":
@@ -213,22 +226,24 @@ class Renderer:
                     child.state in ("done", "failed")
                     and self._has_active_sibling_after(node.children, i)
                 )
-                self._append_node(rows, child, child_omit_logs)
+                self._append_node(rows, child, log_rows, child_omit_logs)
 
     def _draw_live(self):
         if self._paused:
             return
-        rows = self._build_rows()
+        # -1: spare row, so the trailing newline below never scrolls the frame.
+        # otag: a live resize is applied by the next frame. Upgrade: SIGWINCH.
+        rows = self._build_rows(max(1, compat.get_terminal_height(self.stream, 24) - 1))
         out = []
         if self._in_live:
-            out.append("\033[H\033[J")
+            out.append("\033[H")
         else:
             # alternate-screen boundary; assumes xterm/VT-compatible
-            # support for ESC[?1049h and ED0. TERM=dumb bypasses this path.
-            out.append("\033[?1049h\033[H\033[J")
+            # support for ESC[?1049h. TERM=dumb bypasses this path.
+            out.append("\033[?1049h\033[H")
             self._in_live = True
         out.append("\033[?25l")
-        for line in rows:
+        for line in rows + [""] * max(0, self.prev_rows - len(rows)):
             out.append("\033[2K")
             out.append(line)
             out.append("\n")
