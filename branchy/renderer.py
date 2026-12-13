@@ -247,6 +247,8 @@ class Renderer:
             out.append("\033[2K")
             out.append(line)
             out.append("\n")
+        # output written outside the frame accounting lands here; clear it
+        out.append("\033[J")
         self.stream.write("".join(out))
         self.stream.flush()
         self.prev_rows = len(rows)
